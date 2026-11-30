@@ -6,7 +6,26 @@ Realtime raw sensor streaming from a moving robot to a laptop, over Wi-Fi, with 
 
 The robot describes itself: it announces its sensors, fields, units and rates, and the host (including the dashboard) shows exactly what it is told. Nothing is configured on the laptop.
 
-**Status:** design phase. The protocol is specified in [`SPEC.md`](SPEC.md). No code has been written yet, and every command below marked *(planned)* does not exist yet.
+**Status:** The v0.1 telemetry pipeline is implemented. The fake robot exercises the Rust receiver, dashboard, and CSV logger on one laptop. Both firmware targets compile. Physical sensor readings and wireless performance still need validation on the robot.
+
+## Try it on a laptop
+
+From the RilStream directory, run these commands in separate terminals:
+
+```bash
+cargo run -p rst-host --example dashboard
+cargo run -p rst-host --example fake_robot
+```
+
+Open [the local dashboard](http://127.0.0.1:8080). The simulated encoder channel appears after its next descriptor, within two seconds. Its left and right tick counts change in opposite directions. Stop either process with Ctrl-C.
+
+To log a run, stop the dashboard and start the CSV receiver in its place:
+
+```bash
+cargo run -p rst-host --example print > run.csv
+```
+
+The logger writes one row per field with robot time in microseconds, channel ID and name, sequence, field name, scaled value, and unit. Both receivers use UDP port 9000 for samples and 9001 for discovery. Each also accepts a serial device path as its first argument after `--` and opens it at 115200 baud.
 
 ---
 
@@ -36,7 +55,7 @@ Sensors ─> Mega (RilStream firmware) ─UART─> ESP8266 ═Wi-Fi/UDP═> Host
 
 The full wire format, discovery procedure, host behaviour and test vectors are in [`SPEC.md`](SPEC.md).
 
-## Planned features
+## Features
 
 - Self-describing channels (descriptors sent at boot and repeated periodically)
 - Per-channel loss, CRC error, reorder and jitter statistics
@@ -44,7 +63,7 @@ The full wire format, discovery procedure, host behaviour and test vectors are i
 - Transports: UDP over Wi-Fi, USB serial for development, in-memory mock for tests
 - `no_std` protocol crate, shared by anything that wants to speak the format
 - Golden test vectors checked by both the C++ and Rust implementations
-- Fuzz and property tests: the decoder never panics on arbitrary input
+- Deterministic noise, truncation, corruption, and resynchronization tests
 
 ## Hardware (reference setup)
 
@@ -61,7 +80,7 @@ A camera with ArUco tags is used separately as ground truth. Aligning robot and 
 
 The library is not tied to this hardware. Any source that emits the frames in `SPEC.md` works.
 
-## Repository layout (planned)
+## Repository layout
 
 ```
 RilStream/
@@ -76,46 +95,11 @@ RilStream/
 └── test-vectors/      # shared golden frames (from SPEC.md section 12)
 ```
 
-## Usage sketches
+## On the robot
 
-These show the intended API. They are not working code yet.
+The Mega reference sketch uses Serial3 for the ESP8266. It reads an MPU6050 at I²C address 0x68, counts both edges of encoder pins 2 and 18 using direction pins 3 and 19, and sweeps three ultrasonic sensors on trigger/echo pairs 22/23, 24/25, and 26/27. Check your wiring against `firmware/mega/src/main.cpp`. For a USB-only run, select `Serial` in the sketch or attach a USB-to-serial adapter to the telemetry UART.
 
-**Robot (Mega):**
-
-```cpp
-#include <RilStream.h>
-
-rst::Link link;
-
-void setup() {
-  link.begin(Serial3, 115200);
-  link.addImu(100);                       // Hz, MPU6050 over I2C
-  link.addEncoders(2, 3, 18, 19, 50);     // left/right pins, Hz
-  link.addUltrasonic(15, {22, 23}, {24, 25}, {26, 27});
-}
-
-void loop() {
-  link.update();   // non-blocking, so never use delay() in loop()
-  // your control code here
-}
-```
-
-**Laptop (Rust):**
-
-```rust
-let mut link = rst_host::Link::open_udp()?;   // discovers the robot itself
-
-for sample in link.samples() {
-    println!("{} {:?}", sample.channel, sample.values);
-}
-```
-
-**Dashboard:** *(planned)*
-
-```bash
-cargo run -p rst-host --example dashboard
-# then open http://localhost:8080
-```
+The IMU reports acceleration in g and angular velocity in degrees per second. Encoder values are cumulative ticks. Each range sample contains one three-sensor sweep in millimeters, timestamped when the final reading completes. A value of 65535 means that echo timed out. The host learns channel names, units, and scales from the firmware.
 
 ## Development
 
@@ -142,25 +126,7 @@ cargo run -p rst-host --example dashboard
 
 ## Testing
 
-Every layer is meant to be testable without hardware:
-
-- Round-trip and vector tests for the frame format, in Rust and C++
-- A mock transport that feeds bytes from memory
-- A fake robot (a Rust binary on the laptop) that sends real frames over UDP
-- Fuzz tests for the decoder, and resync tests that inject garbage mid-stream
-
-## Roadmap
-
-- [ ] `rst-proto`: header, field types, descriptors, COBS, CRC, with test vectors
-- [ ] `rst-host`: mock transport, deframer, schema registry, stats
-- [ ] Fake robot over UDP, and the discovery handshake
-- [ ] Firmware encoder in C++, verified against the shared vectors over USB serial
-- [ ] ESP8266 bridge over Wi-Fi
-- [ ] Firmware drivers: MPU6050, encoders, HC-SR04
-- [ ] Web dashboard
-- [ ] CSV logger, then clock alignment with the camera
-- [ ] Fuzzing and throughput measurements in this README
-- [ ] Publish (crates.io for the Rust crates, PlatformIO registry for the firmware library)
+Run `cargo test --workspace` for the Rust protocol and receiver checks. They cover the shared golden packets, all seven numeric types, malformed frames, loss and reordering, timestamp wrap, buffer eviction, and schema changes. Run `just test-native` to check the Mega packet writer against the same vectors using the local C++ compiler.
 
 ## License
 

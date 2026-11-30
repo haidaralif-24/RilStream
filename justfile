@@ -35,3 +35,9 @@ mon:
 compiledb:
     pio run -d firmware/mega -t compiledb
     pio run -d firmware/esp -t compiledb
+
+# Check the firmware packet writer without a board.
+test-native:
+    mkdir -p target
+    c++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/mega/lib/RilStream/src firmware/mega/test/native/vectors.cpp -o target/rst-vectors
+    target/rst-vectors test-vectors/vectors.txt

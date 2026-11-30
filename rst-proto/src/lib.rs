@@ -15,3 +15,14 @@ pub const CRC_LEN: usize = 2;
 pub const MAX_FRAME_LEN: usize = 120;
 /// Channel 0 carries descriptors.
 pub const DESCRIPTOR_CHANNEL: u8 = 0;
+
+pub const MAX_PAYLOAD: usize = MAX_FRAME_LEN - HEADER_LEN - CRC_LEN;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Length,
+    Cobs,
+    Crc,
+    Version,
+    Descriptor,
+}

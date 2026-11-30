@@ -37,8 +37,6 @@ impl FieldType {
     }
 }
 
-// TODO: Descriptor encode/decode, schema_id computation.
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,4 +56,119 @@ mod tests {
         assert_eq!(FieldType::I32.size(), 4);
         assert_eq!(FieldType::U8.size(), 1);
     }
+}
+
+use crate::{Error, MAX_PAYLOAD};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Field<'a> {
+    pub kind: FieldType,
+    pub scale: f32,
+    pub name: &'a str,
+    pub unit: &'a str,
+}
+
+#[derive(Debug)]
+pub struct Descriptor<'a> {
+    pub channel: u8,
+    pub rate: u16,
+    pub name: &'a str,
+    fields: [Field<'a>; 16],
+    count: usize,
+}
+
+fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
+    let (value, rest) = src.split_at_checked(n).ok_or(Error::Descriptor)?;
+    *src = rest;
+    Ok(value)
+}
+
+fn string<'a>(src: &mut &'a [u8]) -> Result<&'a str, Error> {
+    let n = take(src, 1)?[0] as usize;
+    let bytes = take(src, n)?;
+    if n > 15 || !bytes.is_ascii() {
+        return Err(Error::Descriptor);
+    }
+    core::str::from_utf8(bytes).map_err(|_| Error::Descriptor)
+}
+
+impl<'a> Descriptor<'a> {
+    pub fn fields(&self) -> &[Field<'a>] {
+        &self.fields[..self.count]
+    }
+
+    pub fn decode(mut src: &'a [u8]) -> Result<Self, Error> {
+        if src.len() > MAX_PAYLOAD {
+            return Err(Error::Descriptor);
+        }
+        let channel = take(&mut src, 1)?[0];
+        let rate = u16::from_le_bytes(take(&mut src, 2)?.try_into().unwrap());
+        let name = string(&mut src)?;
+        let count = take(&mut src, 1)?[0] as usize;
+        if channel == 0 || !(1..=16).contains(&count) {
+            return Err(Error::Descriptor);
+        }
+        let mut fields = [Field {
+            kind: FieldType::U8,
+            scale: 1.,
+            name: "",
+            unit: "",
+        }; 16];
+        for field in &mut fields[..count] {
+            field.kind = FieldType::from_code(take(&mut src, 1)?[0]).ok_or(Error::Descriptor)?;
+            field.scale = f32::from_le_bytes(take(&mut src, 4)?.try_into().unwrap());
+            field.name = string(&mut src)?;
+            field.unit = string(&mut src)?;
+        }
+        if !src.is_empty() {
+            return Err(Error::Descriptor);
+        }
+        Ok(Self {
+            channel,
+            rate,
+            name,
+            fields,
+            count,
+        })
+    }
+}
+
+pub fn encode(
+    channel: u8,
+    rate: u16,
+    name: &str,
+    fields: &[Field],
+    out: &mut [u8],
+) -> Result<usize, Error> {
+    if channel == 0 || !(1..=16).contains(&fields.len()) {
+        return Err(Error::Descriptor);
+    }
+    let mut pos = 0;
+    let mut put = |bytes: &[u8], is_string: bool| -> Result<(), Error> {
+        if is_string && (bytes.len() > 15 || !bytes.is_ascii()) {
+            return Err(Error::Descriptor);
+        }
+        let end = pos + bytes.len() + usize::from(is_string);
+        if end > MAX_PAYLOAD || end > out.len() {
+            return Err(Error::Length);
+        }
+        if is_string {
+            out[pos] = bytes.len() as u8;
+            pos += 1;
+        }
+        out[pos..end].copy_from_slice(bytes);
+        pos = end;
+        Ok(())
+    };
+    put(&[channel], false)?;
+    put(&rate.to_le_bytes(), false)?;
+    put(name.as_bytes(), true)?;
+    put(&[fields.len() as u8], false)?;
+    for f in fields {
+        put(&[f.kind as u8], false)?;
+        put(&f.scale.to_le_bytes(), false)?;
+        put(f.name.as_bytes(), true)?;
+        put(f.unit.as_bytes(), true)?;
+    }
+    Ok(pos)
 }

@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RilStream telemetry</title>
+<style>
+:root{font:16px "IBM Plex Mono",ui-monospace,monospace;color:#dae8e3;background:#101b19}
+body{max-width:1100px;margin:auto;padding:clamp(1rem,4vw,3rem)}header,article{border-bottom:1px solid #40534d;padding-bottom:1rem}h1{font-size:2rem}h2{margin-top:2rem}p,small{color:#afc7bc}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:1rem}canvas{display:block;width:100%;height:95px;margin-top:.7rem}output{float:right;color:#8fe0b5}
+</style><header><h1>RilStream</h1><p id="status" role="status">Connecting…</p><small id="health"></small></header><main></main>
+<script>
+const main=document.querySelector('main'),statusLine=document.querySelector('#status'),health=document.querySelector('#health');
+let plots=new Map();
+function layout(channels){
+  main.replaceChildren();plots.clear();
+  for(const [id,ch] of Object.entries(channels)){
+    const title=document.createElement('h2');title.textContent=ch.name;main.append(title);
+    const grid=document.createElement('section');main.append(grid);
+    plots.set(+id,ch.fields.map(f=>{
+      const card=document.createElement('article'),out=document.createElement('output'),c=document.createElement('canvas');
+      card.append(document.createTextNode(f.name+' ('+f.unit+')'),out,c);grid.append(card);
+      return {c,out,points:[]};
+    }));
+  }
+}
+function draw(p){
+  const c=p.c,w=c.width=c.clientWidth*devicePixelRatio,h=c.height=c.clientHeight*devicePixelRatio,ctx=c.getContext('2d');
+  const ys=p.points.map(v=>v[1]), lo=Math.min(...ys), hi=Math.max(...ys),start=p.points[0][0],end=p.points.at(-1)[0];
+  ctx.strokeStyle='#83dcb0';ctx.lineWidth=2*devicePixelRatio;ctx.beginPath();
+  p.points.forEach(([t,y],i)=>{const x=(t-start)/Math.max(1,end-start)*w,v=hi===lo?h/2:4+(hi-y)/(hi-lo)*(h-8);if(i)ctx.lineTo(x,v);else ctx.moveTo(x,v)});ctx.stroke();
+  p.out.textContent=Number(ys.at(-1).toPrecision(5));
+}
+function connect(){
+  const ws=new WebSocket('ws://'+location.host+'/ws');
+  ws.onmessage=({data})=>{
+    const m=JSON.parse(data);
+    if(m.type==='schema'){layout(m.channels);statusLine.textContent=plots.size?'Receiving telemetry':'Waiting for robot descriptors';}
+    if(m.type==='samples'){const fields=plots.get(m.channel)||[];fields.forEach((p,j)=>{
+      m.values.forEach((row,i)=>{if(Number.isFinite(row[j]))p.points.push([m.t_us[i],row[j]])});p.points=p.points.slice(-300);if(p.points.length)draw(p);
+    });}
+    if(m.type==='stats'){const s=m.overall;health.textContent=s.frames_ok+' frames · '+s.lost+' lost · '+s.reordered+' reordered · '+s.crc_errors+' CRC errors · '+s.unknown_schema+' awaiting schema';}
+  };
+  ws.onclose=()=>{statusLine.textContent='Disconnected · reconnecting…';setTimeout(connect,1000)};
+}connect();
+</script></html>
