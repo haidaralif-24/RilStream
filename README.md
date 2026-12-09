@@ -8,12 +8,23 @@ The robot describes itself: it announces its sensors, fields, units and rates, a
 
 **Status:** The v0.1 telemetry pipeline is implemented. The fake robot exercises the Rust receiver, dashboard, and CSV logger on one laptop. Both firmware targets compile. Physical sensor readings and wireless performance still need validation on the robot.
 
+## Use the dashboard with your robot
+
+Install the executable once from this checkout, then launch it from any directory:
+
+```sh
+cargo install --locked --path rst-host
+rilstream-dashboard
+```
+
+Open [the dashboard](http://127.0.0.1:8080). Connect the laptop and one robot to the same network. The dashboard listens on UDP 9000 for telemetry and UDP 9001 for discovery. Each robot announces its own channels, field names, scales and units using RilStream v1 descriptors. Those descriptors determine the plots. To use a USB-connected robot, pass its serial device path as the first argument.
+
 ## Try it on a laptop
 
 From the RilStream directory, run these commands in separate terminals:
 
 ```bash
-cargo run -p rst-host --example dashboard
+cargo run --bin rilstream-dashboard
 cargo run -p rst-host --example fake_robot
 ```
 
@@ -88,7 +99,8 @@ RilStream/
 ├── README.md
 ├── rst-proto/         # no_std Rust: frames, COBS, CRC, descriptors
 ├── rst-host/          # std Rust: transports, discovery, schemas, stats, dashboard
-│   └── examples/      # fake_robot, print, dashboard
+│   ├── src/bin/rilstream-dashboard/  # dashboard executable and embedded UI
+│   └── examples/      # fake_robot, print
 ├── firmware/
 │   ├── mega/          # PlatformIO: RilStream firmware library + example sketch
 │   └── esp/           # PlatformIO: UART to UDP bridge
@@ -139,7 +151,7 @@ pio run -d firmware/mega -t compiledb     # compile_commands.json for clangd
 
 # host (Rust)
 cargo test
-cargo run -p rst-host --example dashboard
+cargo run --bin rilstream-dashboard
 ```
 
 **Network notes**

@@ -101,7 +101,19 @@ fn client(socket: TcpStream, state: &Shared) -> Result<(), Box<dyn std::error::E
     }
 }
 fn main() -> io::Result<()> {
-    let state = rst_host::start(std::env::args().nth(1))?;
+    let mut args = std::env::args().skip(1);
+    let device = args.next();
+    if matches!(device.as_deref(), Some("-h" | "--help")) {
+        println!("Usage: rilstream-dashboard [SERIAL_DEVICE]\nOpen http://127.0.0.1:8080. With no device, receive RilStream telemetry over Wi-Fi.");
+        return Ok(());
+    }
+    if args.next().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected at most one serial device path",
+        ));
+    }
+    let state = rst_host::start(device)?;
     let listener = TcpListener::bind("127.0.0.1:8080")?;
     eprintln!("Dashboard: http://127.0.0.1:8080");
     for socket in listener.incoming() {
