@@ -101,6 +101,31 @@ The Mega reference sketch uses Serial3 for the ESP8266. It reads an MPU6050 at I
 
 The IMU reports acceleration in g and angular velocity in degrees per second. Encoder values are cumulative ticks. Each range sample contains one three-sensor sweep in millimeters, timestamped when the final reading completes. A value of 65535 means that echo timed out. The host learns channel names, units, and scales from the firmware.
 
+## Publish readings from an existing controller
+
+Use `Publisher.h` when the controller already owns the sensor drivers. Declare each channel's fields in payload order and retain the declarations for the publisher's lifetime. The following example describes two signed wheel counts from a little-endian controller.
+
+```cpp
+#include <Publisher.h>                         // Header-only v1 encoder.
+const rst::Field wheels[] = {
+    {rst::Type::I32, "left", "tick"},          // Left signed quadrature count.
+    {rst::Type::I32, "right", "tick"}          // Right signed quadrature count.
+};
+const rst::Channel channels[] = {{"enc", 20, wheels, 2}}; // Nominal rate in Hz.
+rst::Publisher<1> publisher(channels);         // Channel 1 is the first declaration.
+uint8_t packet[122];                           // Holds the largest delimited v1 frame.
+```
+
+Call `publisher.begin()` once the definitions are ready and check its Boolean result. At run start and periodically thereafter, call `publisher.descriptor(1, micros(), packet)`. For each pair of counts, call `publisher.sample(1, capture_us, counts, sizeof(counts), packet)` with an `int32_t counts[2]`. Each call returns the encoded byte count, or zero on failure. Copy the returned bytes before reusing the packet buffer. The publisher timestamps from the supplied capture time and assigns per-channel sequences. Sampling, descriptor replay cadence and transport buffering belong to the calling application.
+
+For an onboard recorder, append each complete encoded frame including its zero delimiter. For a live UDP consumer, send the same bytes up to the delimiter, one datagram per frame. The ISPO mission ESP implements both outputs. Export a downloaded recording with the same CSV schema as the live logger:
+
+```sh
+cargo run -p rst-host --example print -- --file run-1.rst > run-1.csv
+```
+
+The reader accepts interrupted `.part` files, decodes complete frames and reports sequence loss, rejected frames and an unterminated tail on stderr.
+
 ## Development
 
 The workflow is CLI-first.

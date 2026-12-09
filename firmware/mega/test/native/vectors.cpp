@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "WireFormat.h"
+#include "Publisher.h"
 
 static std::vector<uint8_t> hex(const std::string& s) {
   std::vector<uint8_t> out;
@@ -15,7 +15,46 @@ static std::vector<uint8_t> hex(const std::string& s) {
   return out;
 }
 
-int main(int argc, char** argv) {
+// Recover a raw payload so the publisher can be checked independently of the host.
+static std::vector<uint8_t> unpack(const uint8_t *packet, size_t n) {
+  std::vector<uint8_t> raw;
+  assert(n >= 2 && packet[n - 1] == 0);
+  for (size_t i = 0; i < n - 1;) {
+    size_t code = packet[i++];
+    assert(code && i + code - 1 <= n - 1);
+    raw.insert(raw.end(), packet + i, packet + i + code - 1);
+    i += code - 1;
+    if (i < n - 1)
+      raw.push_back(0);
+  }
+  return raw;
+}
+
+static void checkPublisher() {
+  const rst::Field fields[] = {{rst::Type::I32, "l", "tick"}, {rst::Type::I32, "r", "tick"}};
+  const rst::Channel channels[] = {{"enc", 50, fields, 2}};
+  rst::Publisher<1> pub(channels);
+  uint8_t out[122];
+  int32_t ticks[] = {100, -100};
+  assert(!pub.sample(1, 1000, ticks, sizeof(ticks), out)); // Reject use before begin().
+  assert(pub.begin());
+  auto desc = unpack(out, pub.descriptor(1, 1000, out));
+  assert(desc[9] == 1 && desc[10] == 50 && desc[13] == 'e'); // ID, rate and name agree with the schema.
+  assert(desc[2] == uint8_t(rst::checksum(desc.data() + 9, desc.size() - 11)));
+  assert(!pub.sample(1, 1000, ticks, 4, out)); // One missing field invalidates the sample.
+  assert(!pub.descriptor(2, 1000, out));       // IDs outside the declaration are bounded.
+  auto data = unpack(out, pub.sample(1, 1001, ticks, sizeof(ticks), out));
+  assert(data[1] == 1 && data[2] == desc[2] && data[3] == 0);
+  assert(!memcmp(data.data() + 9, ticks, sizeof(ticks))); // Signed values retain their exact bits.
+  data = unpack(out, pub.sample(1, 1002, ticks, sizeof(ticks), out));
+  assert(data[3] == 1); // Each admitted sample advances the sequence.
+  const rst::Channel bad[] = {{"more-than-fifteen-characters", 20, fields, 2}};
+  rst::Publisher<1> invalid(bad);
+  assert(!invalid.begin()); // Malformed descriptors never reach the wire.
+}
+
+int main(int argc, char **argv) {
+  checkPublisher();
   assert(argc == 2);
   std::ifstream input(argv[1]);
   assert(input.good());
