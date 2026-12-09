@@ -27,6 +27,8 @@ int main(int argc, char** argv) {
     auto raw = hex(line.substr(a + 1, b - a - 1)),
          expected = hex(line.substr(b + 1));
     uint8_t out[122];
+    // Check framing separately first. For a complete packet, rebuild it below
+    // so the expected bytes also verify header layout, checksum and delimiter.
     size_t n = rst::stuff(raw.data(), raw.size(), out);
     assert(std::vector<uint8_t>(out, out + n) == expected);
     if (line.find("cobs_") != 0) {

@@ -1,4 +1,7 @@
 //! rst-proto: the RilStream wire format. See SPEC.md.
+//! A descriptor tells the receiver how to read one channel's payload. A frame adds
+//! channel, sequence, time and checksum. COBS then makes it safe to delimit with zero.
+//! Callers supply byte buffers so the same format can run with fixed memory.
 #![no_std]
 
 pub mod cobs;

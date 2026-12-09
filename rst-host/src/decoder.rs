@@ -27,9 +27,13 @@ pub struct Channel {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Sample {
+    /// Local arrival ID across all channels. Each consumer remembers its last ID
+    /// so it can pick up new readings without removing samples for other consumers.
     pub id: u64,
     pub channel: u8,
+    /// Counter assigned by the robot within this channel. Used to estimate loss.
     pub seq: u16,
+    /// Robot capture time in microseconds, extended past the 32-bit timer wrap.
     pub t_us: u64,
     pub values: Vec<f64>,
 }
@@ -66,10 +70,14 @@ impl Stats {
         self.jitter += (deviation - self.jitter) / 16.;
     }
     fn sequence(&mut self, seq: u16) -> (u64, u64) {
+        // If the last sequence was 65534 and this one is 0, only 65535 is
+        // missing. Wrapping subtraction gives a gap of one even across rollover.
         let gap = self
             .sequence
             .map(|s| seq.wrapping_sub(s).wrapping_sub(1))
             .unwrap_or(0);
+        // A gap in the backward half of the counter range is treated as late
+        // or duplicate. Keep the previous sequence as the reference for the next packet.
         if gap >= 32768 {
             self.reordered += 1;
             (0, 1)
@@ -111,6 +119,8 @@ impl Decoder {
         }
     }
 
+    /// Feed any chunk of the UART stream. Save a partial frame between calls.
+    /// After overflow, discard through the next zero to recover a known boundary.
     pub fn stream(&mut self, bytes: &[u8]) {
         for &b in bytes {
             if b == 0 {
@@ -133,6 +143,8 @@ impl Decoder {
         }
     }
 
+    /// Decode one complete COBS packet, optionally ending in zero. A valid
+    /// descriptor updates channel definitions. A valid data packet adds a sample.
     pub fn datagram(&mut self, bytes: &[u8]) {
         let packet = bytes.strip_suffix(&[0]).unwrap_or(bytes);
         if packet.is_empty() {
@@ -171,6 +183,8 @@ impl Decoder {
                 self.schema_error(0);
                 return;
             };
+            // A channel number can be reused for different fields after a robot
+            // reconfiguration. Older samples and definitions belong to the previous layout.
             if self.schema != Some(h.schema_id) {
                 self.schema = Some(h.schema_id);
                 self.channels.clear();
@@ -213,6 +227,9 @@ impl Decoder {
                 return;
             }
             nominal = ch.rate;
+            // The length check above established that every declared field fits.
+            // Walk fields in descriptor order, advancing by the type's exact width.
+            // Apply the scale once here so every consumer sees physical units.
             let mut rest = payload;
             for f in &ch.fields {
                 let (v, tail) = rest.split_at(f.kind.size());
@@ -250,6 +267,9 @@ impl Decoder {
                 s.arrival = None;
             }
         }
+        // Interpret the 32-bit difference as a signed time step. A small step
+        // across zero advances time. A slightly late packet gets an earlier time.
+        // Keep the newest time as the reference for subsequent packets.
         let t = self.clock.map_or(u64::from(h.t_us), |last| {
             last.saturating_add_signed(i64::from(h.t_us.wrapping_sub(last as u32) as i32))
         });
@@ -266,6 +286,9 @@ impl Decoder {
             self.stats.record_jitter(deviation);
         }
         if h.channel != 0 {
+            // Eviction measures local history capacity. A sequence gap measures
+            // loss before decoding. A slow dashboard can encounter the former even
+            // when every packet from the robot arrived.
             if self.samples.len() == self.capacity {
                 self.samples.pop_front();
                 self.evicted += 1;

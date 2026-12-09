@@ -103,7 +103,7 @@ The IMU reports acceleration in g and angular velocity in degrees per second. En
 
 ## Development
 
-The workflow is CLI-first, with Zed as the editor.
+The workflow is CLI-first.
 
 ```bash
 # firmware (PlatformIO)

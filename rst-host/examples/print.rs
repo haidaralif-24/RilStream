@@ -15,6 +15,8 @@ fn main() -> io::Result<()> {
         let mut batch = Vec::new();
         {
             let d = state.lock().unwrap();
+            // One sample can contain several fields. Give each field its own
+            // CSV row so channels with different layouts can share the same file.
             for s in d.samples.iter().filter(|s| s.id > last) {
                 let ch = &d.channels[&s.channel];
                 for (v, f) in s.values.iter().zip(&ch.fields) {
@@ -35,6 +37,8 @@ fn main() -> io::Result<()> {
                 last = s.id;
             }
         }
+        // The decoder lock is already released. Slow disk or terminal output
+        // can delay this logger without holding up the receiver thread.
         io::stdout().lock().write_all(&batch)?;
         thread::sleep(Duration::from_millis(40));
     }

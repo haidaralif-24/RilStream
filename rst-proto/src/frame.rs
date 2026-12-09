@@ -9,6 +9,8 @@ pub struct Header {
 }
 
 impl Header {
+    /// Write the header, payload and checksum. The returned length identifies the
+    /// initialized prefix of `out` to pass to the COBS encoder.
     pub fn encode(self, payload: &[u8], out: &mut [u8]) -> Result<usize, Error> {
         let len = HEADER_LEN + payload.len() + 2;
         if len > MAX_FRAME_LEN || len > out.len() {
@@ -23,6 +25,9 @@ impl Header {
         Ok(len)
     }
 
+    /// Read one frame after COBS decoding. Checking length first makes the fixed
+    /// offsets safe. Checking the checksum next prevents a damaged version byte
+    /// from being reported as an unsupported protocol. The payload borrows `raw`.
     pub fn decode(raw: &[u8]) -> Result<(Self, &[u8]), Error> {
         if !(11..=MAX_FRAME_LEN).contains(&raw.len()) {
             return Err(Error::Length);

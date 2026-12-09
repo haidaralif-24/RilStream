@@ -21,6 +21,8 @@ inline uint16_t checksum(const uint8_t* p, uint8_t n, uint16_t crc = 0xffff) {
   }
   return crc;
 }
+// COBS replaces each run of nonzero bytes with a count followed by that run.
+// This leaves zero available as an unambiguous end marker on the serial line.
 inline uint8_t stuff(const uint8_t* raw, uint8_t n, uint8_t* out) {
   uint8_t block = 0;
   for (uint8_t i = 0; i < n; ++i) {
@@ -40,6 +42,8 @@ inline uint8_t frame(uint8_t channel, uint8_t schema, uint16_t seq,
                      uint32_t time, const uint8_t* payload, uint8_t n,
                      uint8_t* out) {
   if (n > 109) return 0;
+  // Bytes 0..8 form the header. The sensor payload follows, then two CRC
+  // bytes covering the header and payload. Apply COBS only after this step.
   uint8_t raw[120] = {1, channel, schema};
   put16(raw + 3, seq);
   put32(raw + 5, time);

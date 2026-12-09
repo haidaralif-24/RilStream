@@ -5,6 +5,8 @@
 
 #include "config.h"
 
+// The Mega owns the sensor data. This board only needs a frame boundary and
+// a destination. Discovery uses a separate socket so its text stays out of telemetry.
 static WiFiUDP data;
 static WiFiUDP ctrl;
 static IPAddress host;
@@ -42,6 +44,7 @@ void loop() {
 
   // No host yet: broadcast "LINK?" once per second.
   if (up && !haveHost && millis() - lastBeaconMs > 1000) {
+    // Set every host bit to 1 to reach this subnet's broadcast address.
     IPAddress bc(static_cast<uint32_t>(WiFi.localIP()) |
                  ~static_cast<uint32_t>(WiFi.subnetMask()));
     ctrl.beginPacket(bc, CTRL_PORT);
@@ -54,6 +57,8 @@ void loop() {
   while (Serial.available()) {
     const uint8_t b = Serial.read();
     if (b == 0x00) {
+      // UDP preserves message boundaries, so send the collected frame bytes
+      // without the UART delimiter. An overflow invalidates the entire frame.
       if (!overflow && n > 0 && up && haveHost) {
         data.beginPacket(host, DATA_PORT);
         data.write(buf, n);  // one frame = one datagram

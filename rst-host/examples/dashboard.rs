@@ -54,6 +54,8 @@ fn client(socket: TcpStream, state: &Shared) -> Result<(), Box<dyn std::error::E
         socket,
     })
     .map_err(|e| io::Error::other(e.to_string()))?;
+    // Each browser connection gets its own cursor into shared sample history.
+    // Opening a second tab therefore leaves the first tab's position intact.
     let mut last = 0;
     let mut schema_key = None;
     let mut next_stats = Instant::now();
@@ -61,12 +63,16 @@ fn client(socket: TcpStream, state: &Shared) -> Result<(), Box<dyn std::error::E
         let mut messages = Vec::new();
         {
             let d = state.lock().unwrap();
+            // Descriptors arrive one channel at a time. A new channel can require
+            // another plot even while the robot's schema ID stays the same.
             let key = (d.schema, d.channels.len());
             if schema_key != Some(key) {
                 messages.push(json!({"type":"schema","id":d.schema,"channels":d.channels}));
                 schema_key = Some(key);
             }
             let mut batches: BTreeMap<u8, (Vec<u64>, Vec<&Vec<f64>>)> = BTreeMap::new();
+            // Start with the newest sample and stop at the browser's cursor.
+            // Reverse each channel's batch below to restore arrival order.
             for s in d.samples.iter().rev().take_while(|s| s.id > last) {
                 let batch = batches.entry(s.channel).or_default();
                 batch.0.push(s.t_us);
@@ -86,6 +92,8 @@ fn client(socket: TcpStream, state: &Shared) -> Result<(), Box<dyn std::error::E
                 next_stats = Instant::now() + Duration::from_millis(500);
             }
         }
+        // Socket writes may wait on the browser. Send after releasing the shared
+        // decoder lock so other clients and the receiver can continue.
         for msg in messages {
             ws.send(Message::Text(Value::to_string(&msg).into()))?;
         }
