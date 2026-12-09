@@ -16,7 +16,7 @@ fake:
     cargo run -p rst-host --example fake_robot
 
 dash:
-    cargo run -p rst-host --example dashboard
+    cargo run --bin rilstream-dashboard
 
 # --- firmware (PlatformIO) ---
 build-mega:

@@ -8,6 +8,8 @@ section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px
 <script>
 const main=document.querySelector('main'),statusLine=document.querySelector('#status'),health=document.querySelector('#health');
 let plots=new Map();
+// Keep the plot array for each channel in descriptor order. Field j of every
+// sample row belongs to plot j, even when two channels use the same field name.
 function layout(channels){
   main.replaceChildren();plots.clear();
   for(const [id,ch] of Object.entries(channels)){
@@ -20,6 +22,8 @@ function layout(channels){
     }));
   }
 }
+// Horizontal position uses robot capture time. Vertical position spans the
+// values currently visible, with a constant signal drawn halfway up the canvas.
 function draw(p){
   const c=p.c,w=c.width=c.clientWidth*devicePixelRatio,h=c.height=c.clientHeight*devicePixelRatio,ctx=c.getContext('2d');
   const ys=p.points.map(v=>v[1]), lo=Math.min(...ys), hi=Math.max(...ys),start=p.points[0][0],end=p.points.at(-1)[0];
@@ -32,6 +36,8 @@ function connect(){
   ws.onmessage=({data})=>{
     const m=JSON.parse(data);
     if(m.type==='schema'){layout(m.channels);statusLine.textContent=plots.size?'Receiving telemetry':'Waiting for robot descriptors';}
+    // In a batch, t_us[i] is the capture time for row i and row[j] is field j.
+    // Keep the most recent 300 finite points per field to bound browser memory.
     if(m.type==='samples'){const fields=plots.get(m.channel)||[];fields.forEach((p,j)=>{
       m.values.forEach((row,i)=>{if(Number.isFinite(row[j]))p.points.push([m.t_us[i],row[j]])});p.points=p.points.slice(-300);if(p.points.length)draw(p);
     });}

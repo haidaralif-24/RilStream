@@ -69,6 +69,8 @@ pub struct Field<'a> {
 }
 
 #[derive(Debug)]
+/// A layout for one data channel. Field order determines the byte order within
+/// its payload. Names and units borrow the input bytes for the lifetime `'a`.
 pub struct Descriptor<'a> {
     pub channel: u8,
     pub rate: u16,
@@ -77,6 +79,8 @@ pub struct Descriptor<'a> {
     count: usize,
 }
 
+// Treat src as a cursor. Each successful read advances it by exactly n bytes.
+// On a short packet the caller gets an error before interpreting those bytes.
 fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
     let (value, rest) = src.split_at_checked(n).ok_or(Error::Descriptor)?;
     *src = rest;
@@ -133,6 +137,8 @@ impl<'a> Descriptor<'a> {
     }
 }
 
+/// Pack a channel definition into the caller's buffer. Text starts with its byte
+/// length. The returned prefix is the exact payload used to compute the schema ID.
 pub fn encode(
     channel: u8,
     rate: u16,

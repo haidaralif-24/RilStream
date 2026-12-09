@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// A UDP read returns a whole packet. A serial read can end in the middle of
+/// a packet or contain several. `is_datagram` selects the matching decoder.
 pub trait Transport: Send {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
     fn is_datagram(&self) -> bool {
@@ -35,6 +37,8 @@ impl UdpTransport {
         let data = UdpSocket::bind("0.0.0.0:9000")?;
         let ctrl = UdpSocket::bind("0.0.0.0:9001")?;
         ctrl.set_nonblocking(true)?;
+        // Wake periodically during quiet runs so discovery and keepalives
+        // still get serviced by the same receiver thread.
         data.set_read_timeout(Some(Duration::from_millis(50)))?;
         Ok(Self {
             data,
@@ -68,6 +72,8 @@ impl Transport for UdpTransport {
         self.data.recv(buf)
     }
 }
+/// The receiver owns incoming reads. Consumers share access to its recent history.
+/// Reading from the socket happens outside the lock so an idle robot cannot stall a viewer.
 pub type Shared = Arc<Mutex<Decoder>>;
 pub fn receive(mut source: impl Transport, state: &Shared) -> io::Result<()> {
     let mut buf = [0; 2048];
@@ -93,6 +99,8 @@ pub fn receive(mut source: impl Transport, state: &Shared) -> io::Result<()> {
         }
     }
 }
+/// Start the background receiver. Pass a device path for serial or `None` for UDP.
+/// The returned history holds the latest 2048 samples across all channels.
 pub fn start(serial: Option<String>) -> io::Result<Shared> {
     let state = Arc::new(Mutex::new(Decoder::new(2048)));
     fn launch(source: impl Transport + 'static, state: Shared) {

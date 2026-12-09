@@ -1,10 +1,14 @@
 //! COBS packets without the trailing stream delimiter.
 use crate::{Error, MAX_FRAME_LEN};
 
+/// For example, raw `11 00 22` becomes `02 11 02 22` (hex). Each `02`
+/// covers itself and one data byte. The stream sender appends the final zero.
 pub fn encode(input: &[u8], out: &mut [u8]) -> Result<usize, Error> {
     if input.len() > MAX_FRAME_LEN || out.len() < input.len() + 1 {
         return Err(Error::Length);
     }
+    // Reserve a count byte at each block's start. Its value becomes known
+    // when we reach a zero or the end. A 120-byte frame always fits short blocks.
     let mut start = 0;
     for (i, &b) in input.iter().enumerate() {
         if b == 0 {
@@ -33,6 +37,8 @@ pub fn decode(input: &[u8], out: &mut [u8]) -> Result<usize, Error> {
             .copy_from_slice(block);
         written = next;
         pos = end;
+        // The boundary between blocks stands for an original zero. The end of
+        // the final block just means end of input.
         if pos < input.len() {
             *out.get_mut(written).ok_or(Error::Length)? = 0;
             written += 1;

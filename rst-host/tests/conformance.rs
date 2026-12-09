@@ -42,6 +42,8 @@ fn descriptor() -> Vec<u8> {
 #[test]
 fn shared_vectors() {
     let mut host = Decoder::new(4);
+    // Both languages consume this file. Known bytes catch mistakes that can
+    // slip through a round-trip test when encoder and decoder share the same bug.
     for line in include_str!("../../test-vectors/vectors.txt")
         .lines()
         .filter(|s| !s.starts_with('#') && !s.is_empty())
@@ -74,6 +76,8 @@ fn shared_vectors() {
 #[test]
 fn arbitrary_input_and_resync() {
     let mut d = Decoder::new(3);
+    // A fixed seed makes a failing noise sequence reproducible. After each
+    // burst, a delimiter and a valid packet exercise recovery across short reads.
     let mut seed = 123u32;
     let good = wire(0, 1, 0, 0, &descriptor());
     for n in 0..512 {
@@ -110,6 +114,8 @@ fn arbitrary_input_and_resync() {
 fn loss_reorder_wrap_eviction_and_schema_reset() {
     let mut d = Decoder::new(3);
     d.datagram(&wire(0, 1, 0, u32::MAX - 4, &descriptor()));
+    // Skip 65535, receive it late, repeat 0, then resume at 1. The late frame
+    // keeps its earlier capture time without moving the receiver's clock backward.
     for (seq, t) in [
         (65534, u32::MAX - 3),
         (0, 3),

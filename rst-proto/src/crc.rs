@@ -4,6 +4,8 @@ pub fn crc16(data: &[u8]) -> u16 {
     extend(0xffff, data)
 }
 
+/// Continue a checksum from a previous block. Feeding descriptors this way in
+/// channel order gives the same CRC as joining their bytes into one buffer.
 pub fn extend(mut crc: u16, data: &[u8]) -> u16 {
     for &byte in data {
         crc ^= (byte as u16) << 8;

@@ -16,6 +16,8 @@ fn main() -> io::Result<()> {
         .nth(1)
         .unwrap_or_else(|| "127.0.0.1:9000".into());
     let sock = UdpSocket::bind("0.0.0.0:0")?;
+    // Use one channel with two signed encoder totals. This is the same layout
+    // as the shared test vector, so you can trace either source through the host.
     let mut desc = [0; 109];
     let field = Field {
         kind: FieldType::I32,
@@ -58,6 +60,8 @@ fn main() -> io::Result<()> {
             descriptor_seq = descriptor_seq.wrapping_add(1);
             next_desc += Duration::from_secs(2);
         }
+        // Channel 2 carries two four-byte integers in the order declared above.
+        // Opposite signs make it easy to spot a field-order or signedness mistake.
         let mut payload = [0; 8];
         payload[..4].copy_from_slice(&tick.to_le_bytes());
         payload[4..].copy_from_slice(&tick.wrapping_neg().to_le_bytes());
